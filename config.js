@@ -1,5 +1,5 @@
-const SUPABASE_URL = 'https://wbbykreynccnhaynyxil.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_eH6nDrWgeKwyY85qzKfQ8g_Lq2MMI5d';
+const SUPABASE_URL = 'https://qqlnczznrtowwyiazhid.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_k30TmTFNw3FNbwdmPKTG6Q_QNBVfIfQ';
 
 // kaunsi dukaan: link ke ?shop= se (bina iske main dukaan)
 const SHOP_SLUG = new URLSearchParams(location.search).get('shop') || sessionStorage.getItem('shop') || 'main';
