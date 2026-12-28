@@ -5,10 +5,19 @@ common.innerHTML = `<div class="card"><h2>Print setting</h2><div class="tiles"><
 <label>File kab delete ho<select id="del"><option value="0">Print hote hi</option><option value="15">15 minute</option><option value="60" selected>1 ghanta</option><option value="360">6 ghante</option><option value="1440">24 ghante</option></select></label>
 <button id="btn">Get print</button></div>`;
 // ---------- payment ----------
-const RATE = {bw: 5, color: 10}, UPI = '9628238452.wallet@phonepe', PAYEE = 'Nitesh Kumar';
+const RATE = {bw: 5, color: 10};
+let UPI = '', PAYEE = ''; // admin panel > Payment se aate hain
 const lib = (url, ready) => ready() ? Promise.resolve() : new Promise((ok, no) => { const t = document.createElement('script'); t.src = url; t.onload = ok; t.onerror = () => no(Error('Internet check karke page dobara kholein.')); document.head.append(t); });
 btn.insertAdjacentHTML('beforebegin', `<h2 id="bill"></h2><label>Payment kaise karenge</label><div class="tiles"><label><input type="radio" name="pay" value="CASH" checked><span>💵 Cash (counter par)</span></label><label><input type="radio" name="pay" value="ONLINE"><span>📱 Online UPI</span></label></div>
-<div id="upi" hidden style="text-align:center"><div id="qr" style="background:#fff;padding:14px;width:248px;margin:12px auto"></div><b></b><p>${PAYEE}<br>${UPI}</p><a id="paylink" style="font-weight:800">UPI app se pay karein</a><label>Jiske naam se online payment kiya hai, uska naam likhein<input id="payer" maxlength="30" autocomplete="name"></label></div>`);
+<div id="upi" hidden style="text-align:center"><div id="qr" style="background:#fff;padding:14px;width:248px;margin:12px auto"></div><b></b><p id="payee"></p><a id="paylink" style="font-weight:800">UPI app se pay karein</a><label>Jiske naam se online payment kiya hai, uska naam likhein<input id="payer" maxlength="30" autocomplete="name"></label></div>`);
+const onlineTile = f.querySelector('[name=pay][value=ONLINE]').closest('label');
+onlineTile.hidden = true;
+db.from('settings').select().single().then(({data}) => {
+  if (!data || !data.upi) return;
+  UPI = data.upi; PAYEE = data.upi_name;
+  document.getElementById('payee').textContent = PAYEE + ' | ' + UPI;
+  onlineTile.hidden = false;
+});
 let pdfPages = null, amount = 0, turn = 0;
 // PDF page par chune hue pages ginta hai; document aur ID card hamesha 1 page
 async function countPages() {

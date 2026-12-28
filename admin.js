@@ -39,23 +39,15 @@ async function printJob(j) {
   await Promise.all([...sheet.children].map(im => im.decode()));
   say(''); window.print();
 }
-// poori screen wala PDF viewer
-async function openViewer(j) {
-  const f = await load(j), box = document.createElement('div'); box.className = 'vw';
-  box.innerHTML = '<header><b></b><button>−</button><button>+</button><button>🖨 Print</button><button>⬇ Download</button><button class="x">✕ Close</button></header><div class="pages"></div>';
-  box.querySelector('b').textContent = `OTP ${j.otp} | ${j.name}`;
-  const [minus, plus, pr, dl, x] = box.querySelectorAll('button'), pages = box.querySelector('.pages');
-  let zoom = 1;
-  const size = () => pages.querySelectorAll('canvas').forEach(c => c.style.width = Math.min(850, pages.clientWidth - 32) * zoom + 'px');
-  const key = e => { if (e.key === 'Escape') close(); };
-  const close = () => { removeEventListener('keydown', key); document.body.style.overflow = ''; box.remove(); };
-  minus.onclick = () => { zoom = Math.max(.5, zoom - .25); size(); };
-  plus.onclick = () => { zoom = Math.min(3, zoom + .25); size(); };
-  pr.onclick = () => printJob(j).catch(e => say(e.message));
-  dl.onclick = () => download(j).catch(e => say(e.message));
-  x.onclick = close; addEventListener('keydown', key);
-  document.body.style.overflow = 'hidden'; document.body.append(box);
-  await draw(f.bytes, 2, c => { pages.append(c); size(); });
+// file alag tab mein (view.html) khulti hai
+const viewJobs = new Map();
+window.viewData = async otp => {
+  const j = viewJobs.get(otp), f = await load(j);
+  return {otp, name: j.name, copies: j.copies, bytes: f.bytes};
+};
+function openViewer(j) {
+  viewJobs.set(j.otp, j);
+  if (!window.open('view.html?otp=' + j.otp, '_blank')) say('Browser ne naya tab roka. Pop-up "Allow" karein.');
 }
 async function download(j) {
   const out = await PDFLib.PDFDocument.create(), src = await PDFLib.PDFDocument.load((await load(j)).bytes);
@@ -104,7 +96,7 @@ function card(j) {
         made = await out.save();
       } else made = await pdfOf(items.map(it => docPage(it.crop, full, it.t, newPage(300))), []);
       files.set(j.otp, Promise.resolve({total: N, selected: N, bytes: made}));
-      await openViewer(j);
+      say(`OTP ${j.otp}: edit ho gaya. "View" dabakar dekhein.`);
     };
     for (let i = 0; i < N; i++) {
       const no = N > 1 ? ` ${i + 1}` : '';
@@ -136,7 +128,7 @@ function card(j) {
   if (passport) {
     row.remove();
     const a = el('a', '🛂 Passport editor kholein (print yahan se)');
-    a.href = 'passport-admin.html?otp=' + j.otp;
+    a.href = '#'; a.onclick = e => { e.preventDefault(); openTool('Passport order ' + j.otp, 'passport-admin.html?otp=' + j.otp); };
     a.style.cssText = 'display:block;margin-top:10px;padding:13px;border-radius:8px;text-align:center;font-weight:700;background:#1d4ed8;color:#fff;text-decoration:none';
     view.before(a);
   }
@@ -170,18 +162,88 @@ async function refresh() {
   const codes = new Set(live.map(j => j.otp));
   for (const [code, c] of cards) if (!codes.has(code)) { c.remove(); cards.delete(code); files.delete(code); }
   for (const j of live) if (!cards.has(j.otp)) { const c = card(j); cards.set(j.otp, c); list.prepend(c); }
-  count.textContent = live.length ? `${live.length} file pending` : 'Abhi koi file nahi hai.';
+  count.textContent = `${live.length} file pending`;
+  document.getElementById('empty').hidden = live.length > 0;
   const color = live.filter(j => j.color === 'color').length;
   [live.length, color, live.length - color, live.reduce((t, j) => t + j.copies, 0)].forEach((v, i) => document.getElementById('n' + i).textContent = v);
   filter();
 }
-function show(on) { login.hidden = on; panel.hidden = !on; logout.hidden = !on; if (on) { orphans(); refresh(); setInterval(refresh, 10000); } }
+// ---------- login ke baad hi panel ----------
+let timer;
+async function show(on) {
+  if (on && (await db.rpc('is_admin')).data !== true) {
+    await db.auth.signOut({scope: 'local'}); on = false; fail('Ye account admin nahi hai (ya SQL Run nahi hui).');
+  }
+  login.hidden = on; app.hidden = !on; if (!on) closeTool();
+  if (!on || timer) return;
+  orphans(); refresh(); timer = setInterval(refresh, 10000);
+  loadTools(); loadPay();
+}
+const fail = t => { lerr.textContent = t; lerr.hidden = !t; };
+async function loadTools() {
+  const links = (await db.from('links').select()).data || [];
+  const items = [...links.map(l => ['⚡', l.title, l.url]),
+    ['📸', 'Passport Photo Maker', 'passport-photo-maker-admin.html'], ['📱', 'Customer QR Code', 'qr-poster.html']];
+  toollist.replaceChildren(...items.map(([icon, title, url]) => {
+    const x = el('a'); x.href = '#'; x.onclick = e => { e.preventDefault(); openTool(title, url); };
+    x.append(el('i', icon), el('b', title)); return x;
+  }));
+}
+// tool admin panel ke andar hi khulta hai, naya tab nahi
+let tool;
+function openTool(name, url) {
+  closeTool();
+  tool = el('div', '', 'toolbox');
+  const bar = el('header'), back = el('button', '← Wapas'), frame = el('iframe');
+  back.type = 'button'; back.onclick = () => history.back();
+  frame.allow = 'camera; clipboard-write; fullscreen; web-share';
+  frame.onload = () => { // tool ke andar "Admin panel" link dabane par sirf tool band ho
+    try { frame.contentDocument.querySelectorAll('a[href="admin.html"]').forEach(x => x.onclick = e => { e.preventDefault(); history.back(); }); } catch (e) {}
+  };
+  frame.src = url;
+  bar.append(back, el('b', name)); tool.append(bar, frame); document.body.append(tool);
+  document.body.style.overflow = 'hidden';
+  history.pushState({tool: 1}, ''); // phone ka back button bhi tool band kare
+}
+function closeTool() { if (tool) { tool.remove(); tool = null; document.body.style.overflow = ''; } }
+addEventListener('popstate', closeTool);
+// ---------- UPI setting ----------
+async function preview() {
+  const id = upiid.value.trim(); pqr.replaceChildren();
+  pqrtext.textContent = id ? `${upiname.value} | ${id}` : 'Sirf cash';
+  if (!id) return;
+  if (!window.QRCode) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
+  pqr.replaceChildren();
+  new QRCode(pqr, {text: `upi://pay?pa=${id}&pn=${encodeURIComponent(upiname.value)}&am=1.00&cu=INR`, width: 200, height: 200});
+}
+async function loadPay() {
+  const r = await db.from('settings').select().single();
+  if (r.error) return say('UPI setting load nahi hui. SQL Run karein.');
+  upiid.value = r.data.upi; upiname.value = r.data.upi_name; preview();
+}
+upiid.oninput = upiname.oninput = () => { saved.textContent = ''; preview(); };
+payform.onsubmit = async e => {
+  e.preventDefault();
+  const upi = upiid.value.trim(), upi_name = upiname.value.trim();
+  if (upi && !/^[A-Za-z0-9._-]+@[A-Za-z0-9.]+$/.test(upi)) return saved.textContent = '❌ UPI ID galat hai.';
+  const r = await db.from('settings').update({upi, upi_name}).eq('id', true).select();
+  saved.textContent = r.error || !r.data.length ? '❌ Save nahi hua.' : '✅ Save ho gaya. Customer page par turant lagu.';
+};
+const titles = {queue: 'Print Queue', pay: 'Payment Setting', tools: 'Tools'};
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b));
+  for (const k in titles) document.getElementById('tab-' + k).hidden = k !== b.dataset.tab;
+  title.textContent = titles[b.dataset.tab]; count.hidden = b.dataset.tab !== 'queue'; scrollTo(0, 0);
+});
 search.oninput = filter;
-shopname.textContent = SHOP;
+shopname.textContent = loginshop.textContent = SHOP;
 logout.onclick = async () => { logout.disabled = true; await db.auth.signOut({scope: 'local'}); location.reload(); };
 db.auth.getSession().then(r => show(!!r.data.session));
 login.onsubmit = async e => {
-  e.preventDefault();
-  const r = await db.auth.signInWithPassword({email: user.value.trim().toLowerCase().replace(/[^a-z0-9]/g, '') + '@example.com', password: pass.value});
-  say(r.error ? 'Login galat hai.' : ''); if (!r.error) show(true);
+  e.preventDefault(); fail(''); go.disabled = true;
+  const u = user.value.trim().toLowerCase();
+  const r = await db.auth.signInWithPassword({email: u.includes('@') ? u : u.replace(/[^a-z0-9]/g, '') + '@example.com', password: pass.value});
+  go.disabled = false;
+  if (r.error) return fail('Login galat hai.');
+  show(true);
 };
