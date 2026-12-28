@@ -141,7 +141,7 @@ function card(j) {
     view.before(a);
   }
   if (!passport) load(j).then(f => {
-    const bill = f.selected * j.copies * (j.color === 'color' ? SHOP_INFO.color : SHOP_INFO.bw);
+    const bill = f.selected * j.copies * (j.color === 'color' ? 10 : 5);
     due.textContent = method === 'ONLINE' ? `📱 ONLINE ₹${bill} | Payment kiya: ${payer || 'naam nahi diya'} (PhonePe mein check karein)` : `💵 CASH lena hai: ₹${bill}`;
   }).catch(() => due.textContent = 'Bill nahi bana');
   load(j).then(f => info.textContent = `Print: ${j.pages === 'all' ? 'sabhi pages' : 'page ' + j.pages} (${f.selected} of ${f.total}) | Total sheets side: ${f.selected * j.copies}`)
@@ -158,20 +158,13 @@ async function orphans() { // bina OTP wali adhoori uploads hatayein
   const jobs = await db.from('jobs').select('path'), all = await db.storage.from('pdfs').list('', {limit: 1000});
   if (jobs.error || all.error) return;
   const used = new Set(jobs.data.map(r => r.path));
-  const old = all.data.filter(x => x.id && !used.has(x.name) && Date.now() - new Date(x.created_at) > 3600000).map(x => x.name);
+  const old = all.data.filter(x => !used.has(x.name) && Date.now() - new Date(x.created_at) > 3600000).map(x => x.name);
   if (old.length) await db.storage.from('pdfs').remove(old);
 }
 function filter() { for (const [code, c] of cards) c.hidden = !code.includes(search.value.trim()); }
 async function refresh() {
   const r = await db.from('jobs').select().order('expires');
-  if (r.error) {
-    if (!/jwt/i.test(r.error.message)) return say('List load nahi hui: ' + r.error.message);
-    // login purana ho gaya: naya token lein, na mile to dobara login karwayein
-    const again = await db.auth.refreshSession();
-    if (again.error) { await db.auth.signOut({scope: 'local'}); return location.reload(); }
-    return say('Login taaza kiya. Agar ye message baar baar aaye to computer ki date aur time theek karein.');
-  }
-  if (msg.textContent.startsWith('Login taaza')) say('');
+  if (r.error) return say('List load nahi hui: ' + r.error.message);
   const live = r.data.filter(j => new Date(j.expires) > new Date());
   await remove(r.data.filter(j => !live.includes(j))).catch(e => say(e.message));
   const codes = new Set(live.map(j => j.otp));
@@ -182,13 +175,13 @@ async function refresh() {
   [live.length, color, live.length - color, live.reduce((t, j) => t + j.copies, 0)].forEach((v, i) => document.getElementById('n' + i).textContent = v);
   filter();
 }
-function show(on) { login.hidden = on; panel.hidden = !on; logout.hidden = !on; if (on) { shopname.textContent = SHOP; customer.href = new URL('index.html', location.href).href; customer.hidden = false; orphans(); refresh(); setInterval(refresh, 10000); } }
+function show(on) { login.hidden = on; panel.hidden = !on; logout.hidden = !on; if (on) { orphans(); refresh(); setInterval(refresh, 10000); } }
 search.oninput = filter;
-
+shopname.textContent = SHOP;
 logout.onclick = async () => { logout.disabled = true; await db.auth.signOut({scope: 'local'}); location.reload(); };
 db.auth.getSession().then(r => show(!!r.data.session));
 login.onsubmit = async e => {
   e.preventDefault();
-  const r = await db.auth.signInWithPassword({email: user.value.trim().toLowerCase(), password: pass.value});
+  const r = await db.auth.signInWithPassword({email: user.value.trim().toLowerCase().replace(/[^a-z0-9]/g, '') + '@example.com', password: pass.value});
   say(r.error ? 'Login galat hai.' : ''); if (!r.error) show(true);
 };
